@@ -3,51 +3,16 @@ name: Fictional mergeability pilot
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: Number of the open fictional pull request
-        required: true
-        type: string
 permissions:
   contents: read
   pull-requests: read
 jobs:
-  observe:
+  reconcile:
     if: >-
       github.actor == github.repository_owner &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.pull_request.head.repo.id == github.event.repository.id &&
-        github.event.pull_request.user.login == github.repository_owner))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    steps:
-      - name: Read current mergeability without checking out code
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
-          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
-          EVENT_KIND: ${{ github.event.action || 'manual' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
-          for _ in {1..12}; do
-            pr=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
-            jq -e --arg repo "$GITHUB_REPOSITORY" --arg owner "$GITHUB_REPOSITORY_OWNER" \
-              '.state == "open" and .head.repo.full_name == $repo and .user.login == $owner' \
-              <<<"$pr" >/dev/null
-            head=$(jq -r '.head.sha' <<<"$pr")
-            base=$(jq -r '.base.sha' <<<"$pr")
-            [[ -z "$EVENT_HEAD" || "$EVENT_HEAD" == "$head" ]]
-            case "$(jq -r '.mergeable' <<<"$pr")" in
-              true) state=mergeable ;;
-              false) state=conflicting ;;
-              null) sleep 3; continue ;;
-              *) exit 2 ;;
-            esac
-            echo "PILOT_RESULT event=$EVENT_KIND pr=$PR_NUMBER state=$state head=$head base=$base"
-            exit 0
-          done
-          echo 'Mergeability remained unknown' >&2
-          exit 1
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.pull_request.user.login == github.repository_owner
+    cache-mode: none
+    uses: edithatogo/repository-standards/.github/workflows/reusable-merge-conflict-reconcile.yml@f94e23c96bc1a5804a15a0c13d718cc304c72c40
+    with:
+      standards_revision: f94e23c96bc1a5804a15a0c13d718cc304c72c40
